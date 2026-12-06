@@ -58,9 +58,9 @@ async def test_e2e_db_readiness_auth_rotation_logout_rbac_and_tenant_isolation()
     org_a_id = uuid.uuid4()
     org_b_id = uuid.uuid4()
     suffix = uuid.uuid4().hex[:6]
-    admin_email = f"admin-{suffix}@orga.test"
-    emp_a_email = f"emp-{suffix}@orga.test"
-    emp_b_email = f"emp-{suffix}@orgb.test"
+    admin_email = f"admin-{suffix}@orga.example.com"
+    emp_a_email = f"emp-{suffix}@orga.example.com"
+    emp_b_email = f"emp-{suffix}@orgb.example.com"
     password = "TestPassword123!"
 
     try:
