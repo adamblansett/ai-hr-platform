@@ -1,6 +1,6 @@
 import re
 from datetime import date
-from typing import Dict, List, Optional
+from typing import Any, Dict, List, Optional
 from pydantic import BaseModel
 
 class StatutoryHoliday(BaseModel):
