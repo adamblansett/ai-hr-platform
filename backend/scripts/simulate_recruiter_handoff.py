@@ -33,13 +33,18 @@ def main():
     args = parser.parse_args()
 
     unique_suffix = uuid.uuid4().hex[:6]
-    candidate_email = args.email or f"marcus.{unique_suffix}@candidate.dev"
+    candidate_email = args.email or f"marcus.{unique_suffix}@example.com"
     candidate_id = f"cand_recruiter_{unique_suffix}"
     event_id = f"evt_{uuid.uuid4().hex[:10]}"
+    offer_id = f"off_{uuid.uuid4().hex[:10]}"
+    delivery_id = f"dlv_{uuid.uuid4().hex[:10]}"
     hire_date = (date.today() + timedelta(days=14)).isoformat()
 
     payload_dict = {
+        "schema_version": "1.0",
         "event_id": event_id,
+        "offer_id": offer_id,
+        "delivery_id": delivery_id,
         "event_type": "candidate.offer_accepted",
         "timestamp": datetime.now(timezone.utc).isoformat(),
         "organization_id": args.org_id,
@@ -62,12 +67,13 @@ def main():
         }
     }
 
-    raw_json_bytes = json.dumps(payload_dict).encode("utf-8")
+    raw_json_bytes = json.dumps(payload_dict, separators=(",", ":"), sort_keys=True).encode("utf-8")
+    timestamp_header = str(int(datetime.now(timezone.utc).timestamp()))
 
-    # Compute HMAC-SHA256 signature
+    # Compute timestamp-bound HMAC-SHA256 signature
     sig = hmac.new(
         args.secret.encode("utf-8"),
-        raw_json_bytes,
+        f"{timestamp_header}.".encode("utf-8") + raw_json_bytes,
         hashlib.sha256
     ).hexdigest()
 
@@ -78,10 +84,13 @@ def main():
     print("================================================================")
     print(f"Target URL:         {args.url}")
     print(f"Event ID:           {event_id}")
+    print(f"Offer ID:           {offer_id}")
+    print(f"Delivery ID:        {delivery_id}")
     print(f"Candidate:          {args.first_name} {args.last_name} ({candidate_email})")
     print(f"Job Title:          {args.role}")
     print(f"Department:         {args.department}")
     print(f"Manager Email:      {args.manager_email}")
+    print(f"Timestamp:          {timestamp_header}")
     print(f"HMAC Signature:     {signature_header}")
     print("----------------------------------------------------------------")
 
@@ -91,6 +100,9 @@ def main():
         headers={
             "Content-Type": "application/json",
             "X-Recruiter-Signature": signature_header,
+            "X-Recruiter-Timestamp": timestamp_header,
+            "X-Recruiter-Delivery-Id": delivery_id,
+            "X-Contract-Version": "1.0",
             "User-Agent": "ai-recruiter-webhook-dispatch/1.0"
         },
         method="POST"

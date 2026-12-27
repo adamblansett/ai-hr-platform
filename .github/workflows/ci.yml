@@ -85,3 +85,12 @@ jobs:
       - name: Build Frontend SPA
         working-directory: frontend
         run: npm run build
+
+  docker-compose-validate:
+    name: Combined Docker Compose Validation
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Validate Combined Docker Compose Configuration
+        run: docker compose -f docker-compose.combined.yml config --quiet
