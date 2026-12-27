@@ -38,9 +38,11 @@ frontend/build/
 # Environment variables & secrets
 .env
 .env.local
+.env.combined
 .env.*.local
 *.env
 !docker/.env.example
+!.env.combined.example
 
 # IDEs & OS
 .vscode/

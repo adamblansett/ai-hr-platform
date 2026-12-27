@@ -1,6 +1,6 @@
 from typing import List, Optional
 from pydantic_settings import BaseSettings, SettingsConfigDict
-from pydantic import AnyHttpUrl, field_validator
+from pydantic import AnyHttpUrl, field_validator, model_validator
 
 class Settings(BaseSettings):
     PROJECT_NAME: str = "ai-hr-platform"
@@ -55,7 +55,17 @@ class Settings(BaseSettings):
     FALLBACK_ANTHROPIC_API_KEY: Optional[str] = None
 
     # Upstream Integrations
+    HR_WEBHOOK_HMAC_SECRET: Optional[str] = None
     RECRUITER_WEBHOOK_SECRET: str = "dev-shared-recruiter-webhook-secret-key"
+    WEBHOOK_REPLAY_WINDOW_SECONDS: int = 300
+
+    @model_validator(mode="after")
+    def sync_webhook_hmac_secret(self) -> "Settings":
+        if self.HR_WEBHOOK_HMAC_SECRET:
+            self.RECRUITER_WEBHOOK_SECRET = self.HR_WEBHOOK_HMAC_SECRET
+        else:
+            self.HR_WEBHOOK_HMAC_SECRET = self.RECRUITER_WEBHOOK_SECRET
+        return self
 
     # Production Hardening: Rate Limiting & Structured Logging
     RATE_LIMIT_ENABLED: bool = True

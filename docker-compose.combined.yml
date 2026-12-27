@@ -1,0 +1,193 @@
+name: ai-hr-recruiter-combined
+
+networks:
+  hr_recruiter_mesh:
+    name: hr_recruiter_mesh
+    driver: bridge
+
+services:
+  # ---------------------------------------------------------------------------
+  # Shared Data & Messaging Infrastructure
+  # ---------------------------------------------------------------------------
+  postgres:
+    image: pgvector/pgvector:pg16
+    container_name: combined_postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
+      POSTGRES_DB: ${HR_POSTGRES_DB:-ai_hr_db}
+    ports:
+      - "${POSTGRES_HOST_PORT:-5432}:5432"
+    volumes:
+      - combined_postgres_data:/var/lib/postgresql/data
+      - ./docker/postgres/init-combined-dbs.sql:/docker-entrypoint-initdb.d/01-init-combined-dbs.sql:ro
+    networks:
+      - hr_recruiter_mesh
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-postgres} -d ${HR_POSTGRES_DB:-ai_hr_db}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 5s
+
+  redis:
+    image: redis:7-alpine
+    container_name: combined_redis
+    restart: unless-stopped
+    ports:
+      - "${REDIS_HOST_PORT:-6379}:6379"
+    volumes:
+      - combined_redis_data:/data
+    networks:
+      - hr_recruiter_mesh
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  ollama:
+    image: ollama/ollama:latest
+    container_name: combined_ollama
+    profiles: ["ai"]
+    restart: unless-stopped
+    ports:
+      - "${OLLAMA_HOST_PORT:-11434}:11434"
+    volumes:
+      - combined_ollama_data:/root/.ollama
+    networks:
+      - hr_recruiter_mesh
+
+  # ---------------------------------------------------------------------------
+  # ai-hr-platform (Onboarding Webhook Receiver)
+  # ---------------------------------------------------------------------------
+  hr_backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: combined_hr_backend
+    restart: unless-stopped
+    ports:
+      - "${HR_BACKEND_PORT:-8001}:8000"
+    environment:
+      PROJECT_NAME: ai-hr-platform
+      ENVIRONMENT: development
+      POSTGRES_SERVER: postgres
+      POSTGRES_PORT: 5432
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
+      POSTGRES_DB: ${HR_POSTGRES_DB:-ai_hr_db}
+      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgres}@postgres:5432/${HR_POSTGRES_DB:-ai_hr_db}
+      REDIS_URL: redis://redis:6379/0
+      OLLAMA_BASE_URL: http://ollama:11434
+      SECRET_KEY: ${HR_SECRET_KEY:-demo-hr-platform-secret-key-at-least-32-chars!}
+      HR_WEBHOOK_HMAC_SECRET: ${HR_WEBHOOK_HMAC_SECRET:-demo-shared-hmac-secret-change-in-prod-32chars}
+      RECRUITER_WEBHOOK_SECRET: ${HR_WEBHOOK_HMAC_SECRET:-demo-shared-hmac-secret-change-in-prod-32chars}
+      WEBHOOK_REPLAY_WINDOW_SECONDS: ${WEBHOOK_REPLAY_WINDOW_SECONDS:-300}
+      ALLOWED_ORIGINS: '["http://localhost:3001","http://localhost:5173","http://localhost:3000"]'
+    networks:
+      - hr_recruiter_mesh
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8000/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+
+  hr_frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: combined_hr_frontend
+    restart: unless-stopped
+    ports:
+      - "${HR_FRONTEND_PORT:-3001}:8080"
+    networks:
+      - hr_recruiter_mesh
+    depends_on:
+      hr_backend:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q --spider http://localhost:8080/ || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+
+  # ---------------------------------------------------------------------------
+  # ai-recruiter (Offer Acceptance Webhook Sender)
+  # ---------------------------------------------------------------------------
+  recruiter_backend:
+    build:
+      context: ${AI_RECRUITER_PATH:-../ai-recruiter}
+      dockerfile: docker/Dockerfile.backend
+    container_name: combined_recruiter_backend
+    restart: unless-stopped
+    ports:
+      - "${RECRUITER_BACKEND_PORT:-8000}:8000"
+    environment:
+      APP_NAME: "AI Recruiter"
+      APP_ENV: development
+      DEBUG: "true"
+      SECRET_KEY: ${RECRUITER_SECRET_KEY:-demo-ai-recruiter-secret-key-at-least-32-chars!}
+      ENCRYPTION_KEY: ${RECRUITER_ENCRYPTION_KEY:-0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef}
+      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgres}@postgres:5432/${RECRUITER_POSTGRES_DB:-ai_recruiter}
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      REDIS_URL: redis://redis:6379/1
+      CELERY_BROKER_URL: redis://redis:6379/2
+      CELERY_RESULT_BACKEND: redis://redis:6379/3
+      AI_PROVIDER_DEFAULT: builtin
+      OLLAMA_BASE_URL: http://ollama:11434
+      FRONTEND_BASE_URL: http://localhost:${RECRUITER_FRONTEND_PORT:-3000}
+      CORS_ORIGINS: '["http://localhost:3000","http://localhost:3001","http://localhost:5173"]'
+      HR_PLATFORM_WEBHOOK_URL: http://hr_backend:8000/api/v1/webhooks/recruiter/offer-accepted
+      HR_WEBHOOK_HMAC_SECRET: ${HR_WEBHOOK_HMAC_SECRET:-demo-shared-hmac-secret-change-in-prod-32chars}
+      HR_PLATFORM_DEFAULT_ORG_ID: ${HR_PLATFORM_DEFAULT_ORG_ID:-11111111-1111-1111-1111-111111111111}
+    volumes:
+      - combined_recruiter_uploads:/app/uploads
+    networks:
+      - hr_recruiter_mesh
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      hr_backend:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8000/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+
+  recruiter_frontend:
+    build:
+      context: ${AI_RECRUITER_PATH:-../ai-recruiter}
+      dockerfile: docker/Dockerfile.frontend
+    container_name: combined_recruiter_frontend
+    restart: unless-stopped
+    ports:
+      - "${RECRUITER_FRONTEND_PORT:-3000}:80"
+    networks:
+      - hr_recruiter_mesh
+    depends_on:
+      recruiter_backend:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q --spider http://localhost:80/ || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+
+volumes:
+  combined_postgres_data:
+  combined_redis_data:
+  combined_recruiter_uploads:
+  combined_ollama_data:

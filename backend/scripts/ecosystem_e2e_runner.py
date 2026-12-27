@@ -45,9 +45,14 @@ def main():
     # Step 1: Simulate offer accepted in ai-recruiter
     log_step(1, "Simulating Candidate Offer Acceptance in ai-recruiter")
     candidate_id = f"cand_{uuid.uuid4().hex[:6]}"
-    cand_email = f"marcus.{uuid.uuid4().hex[:4]}@ecosystem.dev"
+    cand_email = f"marcus.{uuid.uuid4().hex[:4]}@example.com"
+    offer_id = f"off_{uuid.uuid4().hex[:8]}"
+    delivery_id = f"dlv_{uuid.uuid4().hex[:8]}"
     payload = {
+        "schema_version": "1.0",
         "event_id": f"evt_{uuid.uuid4().hex[:8]}",
+        "offer_id": offer_id,
+        "delivery_id": delivery_id,
         "event_type": "candidate.offer_accepted",
         "timestamp": datetime.now(timezone.utc).isoformat(),
         "organization_id": DEMO_ORG_ID,
@@ -64,13 +69,23 @@ def main():
         }
     }
     raw_payload = json.dumps(payload).encode("utf-8")
-    sig = hmac.new(WEBHOOK_SECRET.encode("utf-8"), raw_payload, hashlib.sha256).hexdigest()
+    ts_header = str(int(datetime.now(timezone.utc).timestamp()))
+    sig = hmac.new(
+        WEBHOOK_SECRET.encode("utf-8"),
+        f"{ts_header}.".encode("utf-8") + raw_payload,
+        hashlib.sha256,
+    ).hexdigest()
 
     try:
         res = post_json(
             "/webhooks/recruiter/offer-accepted",
             payload,
-            headers={"X-Recruiter-Signature": f"sha256={sig}"}
+            headers={
+                "X-Recruiter-Signature": f"sha256={sig}",
+                "X-Recruiter-Timestamp": ts_header,
+                "X-Recruiter-Delivery-Id": delivery_id,
+                "X-Contract-Version": "1.0",
+            }
         )
         emp_id = res.get("employee_id")
         print(f"✅ Webhook processed! Created Employee ID: {emp_id}")
