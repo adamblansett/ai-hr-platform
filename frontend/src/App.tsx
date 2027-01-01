@@ -269,6 +269,14 @@ export const App: React.FC = () => {
             )}
           </Suspense>
         </main>
+
+        <footer
+          role="contentinfo"
+          className="border-t border-slate-800 bg-slate-950/80 px-6 py-3 text-[11px] leading-relaxed text-slate-400"
+        >
+          <strong className="font-semibold text-slate-300">Important HR &amp; Legal Disclaimer:</strong>{' '}
+          AI-assisted HR operations aid only—not legal, employment-law, or financial advice. AI can make mistakes; verify all employment, leave, policy, and compliance decisions with qualified HR professionals or employment counsel. Provided &ldquo;as is&rdquo; under the Apache 2.0 License at your own risk with no warranty or liability.
+        </footer>
       </div>
     </div>
   );
